@@ -35,7 +35,7 @@ volume-up (PM6150L GPIO2). RAM: keep `--highmem` (upper bank from 0x100000000).
 | 2 | Touch mapping | 1080x2400 in 1125x2436 | 1080x2340 | patch 0082 | low |
 | 3 | **Panel mode** | DSC video, no kick | Samsung **command mode**, TE tlmm10 | patch 0084 (`sweetmdp=`) | **high** |
 | 4 | Touch IC | Goodix GT9896 "Yellowstone" | Goodix GTX8 "Normandy" (`gt9889`) | patch 0083 (`sweettouchic=2`) | medium |
-| 5 | Touch rail | PM6150L L11 + tlmm90 | PM6150L **L6** 3.3 V + avdd tlmm5 | patch 0082 (`sweettouchrail=6 sweettouchvdd=5`) | medium |
+| 5 | Touch rail | PM6150L L11 + tlmm90 | PM6150L **L6** (DTB range 1.648..3.1 V, default 1.8 V; 3.3 V is out of range and RPMh never completes it) + avdd tlmm5 | patches 0082, 0086 (`sweettouchrail=6 sweettouchvdd=5 sweettouchmv=1800`) | medium |
 | 6 | Root partition | `userdata` | `userdata` (sda32), or a new one | boot-arg `ufsroot=` | low |
 
 ### Touch: sweet's driver does NOT work unchanged
