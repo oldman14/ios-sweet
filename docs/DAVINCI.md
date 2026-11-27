@@ -116,6 +116,9 @@ State: iOS reaches the lock screen on the Mi 9T; buttons work; touch works for t
 - Every swipe produces only `down` + `up` (far apart); idle reads return garbage (`93 93 93 93 93`), ~2800 `report err=5` lines per few minutes.
 - `sweettouchirq=1` makes it worse: reads drop to ~10/s when no finger is down (the IRQ level is never low when sampled), the UI lags.
 
+- `cpus=8` (6xA55 + 2xA76, kernel 0078): boots to the lock screen, touch works, no panic. Not confirmed that the A76s actually run (early boot
+  lines are outside the 64 KiB live-log tail), and whether the UI is smoother was not measured. The UI lags either way: no GPU, CoreAnimation renders on the CPU.
+
 **Guesses (unverified)**
 - Bytes 5..11 of the raw event buffer change per boot and look like stale data, so the 0083 frame layout (2-byte head, u8 checksum) and the
   event register 0x4100 may be wrong or only partly right.
