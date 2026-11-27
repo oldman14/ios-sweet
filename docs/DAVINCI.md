@@ -99,3 +99,28 @@ addresses match the stock davinci `boot.img` (kernel 0x8000, ramdisk 0x1000000, 
   `087-86698-044.dmg` (OS), `087-86593-047.dmg` (SystemOS), `087-86715-047.dmg` (AppOS) for both d22ap variants. Download with several connections
   (`aria2c -x16`); the Apple CDN is slow on a single connection.
 - **Dual boot decision (for now)**: install straight into `userdata` (Android user data is lost), repartition later once iOS boots.
+
+## Touch bring-up, 2026-11-27 evening (observations vs guesses)
+State: iOS reaches the lock screen on the Mi 9T; buttons work; touch works for taps and the unlock swipe, not for dragging sliders.
+
+**Observed**
+- Live kernel log over USB works on macOS: boot a `sweetusb=2` image, `sudo ifconfig <enX> inet 192.168.7.1 netmask 255.255.255.0 up`
+  (the interface with MAC 02:00:5e:77:ee:01; macOS drops the IP when the interface re-enumerates), then listen on UDP 5140. The stream is only
+  the last ~64 KiB, so early boot lines (the one-shot `SWEET TOUCH:` probes) are usually gone; patch 0085 adds a `SWEET TOUCH: hb` line every ~5 s.
+- 0082 voted ldoc6 at 3300 mV: `SWEET RPMH: ... cmd-status=0x101/0/0`, timeout, `L6C RPMh enable failed 60; probes skipped`. The stock DTB limits
+  ldoc6 to 1.648..3.1 V (ldoc11, sweet's rail, is 2.95..3.4 V). Touch IC is `goodix@5d` (`goodix,gt9889`) under `qupv3_se7_i2c`, `vtouch-supply = pm6150l_l6`,
+  reset tlmm8, irq tlmm9, avdd-gpio tlmm5 (all in the overlay `dtbo.img` of the DerpFest zip, not in boot.img's DTB).
+- L6 at 1800 mV: RPMh completes, but every I2C read is NACKed (`err=6`, irq 0x...409). L6 at 3000 mV: the IC answers, `errs=0`, taps reach iOS.
+- Kernel 0086 (CI run 46021270272) still defaults to **1800 mV, which is wrong**. The tested images patch the 0085 kernel binary (`mov w12,#3300`
+  -> `#3000` in `touch_thread`, plus the ldoc6 range check `sub/cmn` to 1648..3100) and live only in `shim/out/` (git-ignored).
+- Every swipe produces only `down` + `up` (far apart); idle reads return garbage (`93 93 93 93 93`), ~2800 `report err=5` lines per few minutes.
+- `sweettouchirq=1` makes it worse: reads drop to ~10/s when no finger is down (the IRQ level is never low when sampled), the UI lags.
+
+**Guesses (unverified)**
+- Bytes 5..11 of the raw event buffer change per boot and look like stale data, so the 0083 frame layout (2-byte head, u8 checksum) and the
+  event register 0x4100 may be wrong or only partly right.
+- Dragging fails because move frames are rejected and the driver releases the touch after 10 consecutive errors.
+
+**Next**
+1. Patch 0087: default ldoc6 = 3000 mV; log the reason and 20 raw bytes of each rejected frame (first ~300) to see the real layout during a drag.
+2. Do not use `sweettouchirq=1` on this panel.
