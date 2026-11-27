@@ -1,0 +1,118 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index 6630131..d47d198 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -109,6 +109,7 @@ bsd/dev/sweet_sample.c			standard
+ bsd/dev/sweet_keys.c			standard
+ bsd/dev/sweet_touch.c			standard
+ bsd/dev/sweet_rpmh.c			standard
++bsd/dev/sweet_mdp.c			standard
+ bsd/dev/sweet_spmi.c			standard
+ bsd/dev/sweet_usb.c			standard
+ bsd/dev/mem.c				standard
+diff --git a/bsd/dev/sweet_mdp.c b/bsd/dev/sweet_mdp.c
+new file mode 100644
+index 0000000..9f53fd3
+--- /dev/null
++++ b/bsd/dev/sweet_mdp.c
+@@ -0,0 +1,79 @@
++/*
++ * SWEET MDP kick for command-mode DSI panels (Mi 9T "davinci": cmdline has
++ * msm_drm.dsi_display0=dsi_ss_fhd_ea_f10_cmd_display, Samsung AMOLED 1080x2340).
++ *
++ * DRAFT, never run on hardware. Offsets are from MiCode davinci-p-oss
++ * (sde_hw_ctl.c, sde_hw_intf.c, sdmmagpie-sde.dtsi; SDE v5.2.0) and partly inferred.
++ * A command-mode panel scans its own GRAM: the bootloader splash stays visible, but
++ * framebuffer writes only reach the panel when MDP pushes a frame (CTL_START, gated by TE)
++ * or INTF auto-refresh is enabled.
++ *
++ * Boot-arg sweetmdp: 0 off (default, so sweet is unaffected), 1 log the state ABL left,
++ * 2 enable INTF auto-refresh once, 3 write CTL_START on every presented frame.
++ * Boot-args sweetmdpctl / sweetmdpintf override the CTL and INTF index (defaults 0 and 1).
++ */
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++
++#define MDP_PA            0x0ae00000u
++#define MDP_SIZE          0x100000u
++#define CTL_BASE(n)       (0x2000u + (n) * 0x200u)
++#define CTL_TOP           0x14u
++#define CTL_FLUSH         0x18u
++#define CTL_START         0x1cu
++#define CTL_INTF_ACTIVE   0xf4u
++#define INTF_BASE(n)      (0x6b000u + (n) * 0x800u)
++#define INTF_TEAR_EN      0x284u
++#define INTF_AUTOREFRESH  0x2b4u
++
++static volatile uint8_t *mdp;
++static uint32_t mode, ctl_idx, intf_idx;
++static bool inited;
++
++static uint32_t
++mdp_rd(uint32_t off)
++{
++	return *(volatile uint32_t *)(mdp + off);
++}
++
++static void
++mdp_wr(uint32_t off, uint32_t val)
++{
++	*(volatile uint32_t *)(mdp + off) = val;
++}
++
++void
++sweet_mdp_kick(void)
++{
++	if (!inited) {
++		inited = true;
++		ctl_idx = 0;
++		intf_idx = 1;
++		(void)PE_parse_boot_argn("sweetmdp", &mode, sizeof(mode));
++		(void)PE_parse_boot_argn("sweetmdpctl", &ctl_idx, sizeof(ctl_idx));
++		(void)PE_parse_boot_argn("sweetmdpintf", &intf_idx, sizeof(intf_idx));
++		if (!mode) {
++			return;
++		}
++		mdp = (volatile uint8_t *)ml_io_map(MDP_PA, MDP_SIZE);
++		if (!mdp) {
++			printf("SWEET MDP: map failed\n");
++			mode = 0;
++			return;
++		}
++		uint32_t c = CTL_BASE(ctl_idx), i = INTF_BASE(intf_idx);
++		printf("SWEET MDP: mode=%u ctl%u top=%#x flush=%#x intf_active=%#x intf%u tear_en=%#x autorefresh=%#x\n",
++		    mode, ctl_idx, mdp_rd(c + CTL_TOP), mdp_rd(c + CTL_FLUSH), mdp_rd(c + CTL_INTF_ACTIVE),
++		    intf_idx, mdp_rd(i + INTF_TEAR_EN), mdp_rd(i + INTF_AUTOREFRESH));
++		if (mode == 2) {
++			mdp_wr(i + INTF_AUTOREFRESH, 0x80000001u);
++			printf("SWEET MDP: autorefresh now %#x\n", mdp_rd(i + INTF_AUTOREFRESH));
++		}
++		return;
++	}
++	if (mode == 3 && mdp) {
++		mdp_wr(CTL_BASE(ctl_idx) + CTL_START, 1);
++	}
++}
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index a62416c..0ac2d68 100644
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -206,6 +206,8 @@ AppleCLCD::start(IOService *provider)
+ 	return true;
+ }
+ 
++extern "C" void sweet_mdp_kick(void);
++
+ void
+ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ {
+@@ -255,6 +257,7 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 	if (rec != NULL) {
+ 		fb->present(rec);
+ 		IOFreeData(rec, SWEET_FB_SWAP_REC_SIZE);
++		sweet_mdp_kick(); /* command-mode panels (davinci); no-op unless boot-arg sweetmdp */
+ 	}
+ 	sender->setTimeoutUS(SWEET_FB_VSYNC_US);
+ }

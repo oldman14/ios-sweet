@@ -2,7 +2,7 @@
 """Build the minimal Apple Device Tree that the SWEET xnu needs to boot.
 
 Only what the early boot path actually reads (see NOTES.md); every MMIO
-address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem]
+address comes from the sweet live FDT. Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem] [--device sweet|davinci]
 """
 import hashlib, os, struct, sys
 
@@ -31,6 +31,27 @@ GICR, GICR_SIZE = 0x17a60000, 0x100000
 FB, FB_SIZE = 0x9c000000, 0x1700000
 SWEET_ECID = 0x5357454554000001  # 'SWEET' + 1, synthetic
 FB_W, FB_H, FB_STRIDE = 1080, 2400, 1080 * 4
+
+# Per-device profiles (same SM7150 "sdmmagpie" SoC, so GIC/UFS/PSCI stay shared).
+# davinci (Mi 9T / Redmi K20), measured over adb on a DerpFest 17 phone:
+#   reserved-memory has cont_splash_region@9c000000 directly followed by
+#   dfps_data_region@9d700000 -> splash region ~0x1700000 (same as sweet);
+#   cmdline msm_drm.dsi_display0=dsi_ss_fhd_ea_f10_cmd_display (Samsung 1080x2340
+#   command-mode AMOLED); MemTotal ~5.36 GiB (6 GB model). See docs/DAVINCI.md.
+DEVICES = {
+    'sweet':   dict(fb=0x9c000000, fb_size=0x1700000, w=1080, h=2400, ecid=0x5357454554000001, compat='xiaomi,sweet'),
+    'davinci': dict(fb=0x9c000000, fb_size=0x1700000, w=1080, h=2340, ecid=0x4441564e49434901, compat='xiaomi,davinci'),
+}
+DEVICE_COMPAT = 'xiaomi,sweet'
+
+
+def select_device(name):
+    global FB, FB_SIZE, FB_W, FB_H, FB_STRIDE, SWEET_ECID, DEVICE_COMPAT
+    d = DEVICES[name]
+    FB, FB_SIZE, FB_W, FB_H = d['fb'], d['fb_size'], d['w'], d['h']
+    FB_STRIDE = FB_W * 4
+    SWEET_ECID = d['ecid']
+    DEVICE_COMPAT = d['compat']
 # Internal UFS host (ufshc@1d84000 "ufs_mem"); QEMU virt has none
 UFS, UFS_SIZE = 0x01d84000, 0x3000
 TIMEBASE = 19200000
@@ -231,7 +252,7 @@ def build(seed=None, qemu=False, highmem=False):
     # (iPhone10,3). 'xiaomi,sweet' stays for SweetPlatformExpert matching.
     return node('device-tree', [
         ph(),
-        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr('xiaomi,sweet') + cstr('qcom,sm7150') + cstr('AppleARM')),
+        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr(DEVICE_COMPAT) + cstr('xiaomi,sweet') + cstr('qcom,sm7150') + cstr('AppleARM')),
         ('model', cstr('iPhone10,3')),
         ('target-type', cstr('D22')),
         ('target-sub-type', cstr('D22AP')),
@@ -242,6 +263,8 @@ def build(seed=None, qemu=False, highmem=False):
 
 
 if __name__ == '__main__':
+    if '--device' in sys.argv:
+        select_device(sys.argv[sys.argv.index('--device') + 1])
     root = build(qemu='--qemu' in sys.argv, highmem='--highmem' in sys.argv)
     blob = adt.serialize(root)
     open(sys.argv[1], 'wb').write(blob)
