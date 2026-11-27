@@ -12,10 +12,10 @@ index 6630131..d47d198 100644
  bsd/dev/mem.c				standard
 diff --git a/bsd/dev/sweet_mdp.c b/bsd/dev/sweet_mdp.c
 new file mode 100644
-index 0000000..9f53fd3
+index 0000000..025ead6
 --- /dev/null
 +++ b/bsd/dev/sweet_mdp.c
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,81 @@
 +/*
 + * SWEET MDP kick for command-mode DSI panels (Mi 9T "davinci": cmdline has
 + * msm_drm.dsi_display0=dsi_ss_fhd_ea_f10_cmd_display, Samsung AMOLED 1080x2340).
@@ -34,6 +34,8 @@ index 0000000..9f53fd3
 +#include <sys/systm.h>
 +#include <machine/machine_routines.h>
 +#include <pexpert/pexpert.h>
++
++extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
 +
 +#define MDP_PA            0x0ae00000u
 +#define MDP_SIZE          0x100000u
