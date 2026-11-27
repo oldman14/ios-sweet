@@ -73,3 +73,12 @@ Android keeps booting normally; iOS is started with `fastboot boot shim-boot.img
 ## Not verified
 Real framebuffer base inside the splash region, SSPP source address, the Normandy register map, whether the first boot overwrites `userdata`
 (it does, as in sweet: Android data is lost), and whether the DTBO overlay (board-id 39) is needed by ABL for the shim image.
+
+## Building the diagnostic shim image on macOS (verified)
+`shim/build.sh` expects GNU cross tools. On macOS: `brew install lld gawk` (Homebrew llvm is pulled in), AOSP `mkbootimg`
+(`git clone https://android.googlesource.com/platform/system/tools/mkbootimg`), and wrappers on `PATH` named `aarch64-linux-gnu-gcc`
+(clang `--target=aarch64-linux-gnu -fno-jump-tables --ld-path=ld.lld`, dropping `-Wl,--no-warn-rwx-segments`), `aarch64-linux-gnu-objcopy/readelf/nm`
+(llvm equivalents), `truncate`, `mkbootimg`, and `awk` = gawk. `-fno-jump-tables` matters: without it clang turns a `switch` into a pointer table
+and the "no absolute relocations" check in `build.sh` fails. Put the stock davinci DTB at `dtb/boot_unpacked/dtb` (git-ignored).
+With no payload argument the image has an empty ramdisk and only runs the shim diagnostics (UFS GPT listing, framebuffer console); the boot header
+addresses match the stock davinci `boot.img` (kernel 0x8000, ramdisk 0x1000000, tags 0x100, dtb 0x1f00000).
