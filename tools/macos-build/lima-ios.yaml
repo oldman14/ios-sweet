@@ -1,0 +1,16 @@
+vmType: vz
+arch: aarch64
+cpus: 6
+memory: 6GiB
+disk: 70GiB
+images:
+- location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+  arch: aarch64
+mounts:
+- location: "~/ios-build/ipsw2"
+  writable: true
+- location: "~/Developer/personal/ios-sweet"
+  writable: false
+containerd:
+  system: false
+  user: false
