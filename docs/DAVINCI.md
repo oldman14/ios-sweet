@@ -1,7 +1,8 @@
-# Port to Xiaomi Mi 9T / Redmi K20 (`davinci`, SM7150 "sdmmagpie")
-
-Status: **preparation only, nothing has been booted on a davinci.** The kernel patches are drafts that were only syntax-checked
-against stub headers and applied in order to xnu-8796.101.5; they were never built by CI.
+Status (2026-11-27): the patched kernel **builds in CI** (macos-15 runner, run on the fork's `davinci-port` branch) and **boots on a real Mi 9T**
+via `fastboot boot` of `shim-boot.img` (davinci ADT, stock davinci DTB). Verified on hardware: shim + MMU, framebuffer console on the Samsung
+cmd-mode panel (text is visible without any MDP kick), kernel runs, UFS driver reads `userdata`, and the kernel then loops on
+`hfs_ValidateHFSPlusVolumeHeader: unknown Volume Signature` because the HFS+ root was not flashed yet (expected). Not yet verified: iOS userland,
+touch (Goodix Normandy patch 0083), buttons, the 0084 MDP code (probably unnecessary), partition backups, dual boot.
 
 Sources: (1) read-only `adb` on a real Mi 9T running DerpFest 17 (no root); (2) `boot.img`/`dtbo.img` from the DerpFest 17
 20261011 zip; (3) MiCode `davinci-p-oss` and `sweet-r-oss` kernel sources.
@@ -82,3 +83,19 @@ Real framebuffer base inside the splash region, SSPP source address, the Normand
 and the "no absolute relocations" check in `build.sh` fails. Put the stock davinci DTB at `dtb/boot_unpacked/dtb` (git-ignored).
 With no payload argument the image has an empty ramdisk and only runs the shim diagnostics (UFS GPT listing, framebuffer console); the boot header
 addresses match the stock davinci `boot.img` (kernel 0x8000, ramdisk 0x1000000, tags 0x100, dtb 0x1f00000).
+
+## Findings from 2026-11-27 (hardware + CI)
+- **CI**: `xnu.yml` needed `runs-on: macos-15` (macos-14 arm64 config is not supported on new accounts). `sweet_mdp.c` needs
+  `extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);` (fixed in 0084). The workflow's pre-patch steps print "patch does not apply" warnings for some
+  blacktop patches; they are skipped and harmless.
+- **Bootloader**: after one `fastboot boot` the next one may fail with `Failed to load/authenticate boot image: Load Error` (even for the stock
+  `boot.img`); `fastboot reboot bootloader` clears it.
+- **Recovery**: the DerpFest 17 `recovery.img` has no `sgdisk` and is a user build (`ro.secure=1`). OrangeFox R11.0_1 (2021, Android 11) has `sgdisk`
+  and `ro.secure=0`; `fastboot boot` accepted it but adb never appeared on this Android 17 device, so it is **not usable as is**. A newer davinci
+  recovery is needed for partition backups and for resizing `userdata`.
+- **Root image on macOS**: `tools/mkiosroot.sh` needs a Linux kernel with the `hfsplus` module. Docker Desktop's VM kernel lacks it. A Lima Ubuntu 24.04 VM
+  (`vmType: vz`) with `linux-modules-extra-$(uname -r)`, `hfsprogs`, `rsync`, `android-sdk-libsparse-utils` and a user-built `apfs-fuse`
+  (`cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-include cstdint"`) works. IPSW: iPhone10,3 iOS 16.7.16 20H392; images
+  `087-86698-044.dmg` (OS), `087-86593-047.dmg` (SystemOS), `087-86715-047.dmg` (AppOS) for both d22ap variants. Download with several connections
+  (`aria2c -x16`); the Apple CDN is slow on a single connection.
+- **Dual boot decision (for now)**: install straight into `userdata` (Android user data is lost), repartition later once iOS boots.
